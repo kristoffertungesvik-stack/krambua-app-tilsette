@@ -1,0 +1,21 @@
+// Lagar éi datafil av den gamle appen (krambua-oppgaver), klar til å hentast inn under Kontrollpanel → Oppsett.
+// Bruk: node scripts/eksport-gammal-app.mjs <mappa til krambua-oppgaver> <personar.json> <utfil>
+// personar.json: {"pxxxxxx":"Førenamn", …}. Både den og utfila inneheld personopplysningar og skal aldri i git.
+import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs'; import { join, relative } from 'node:path';
+const [, , dir, people, out] = process.argv; if (!out) { console.error('Bruk: node scripts/eksport-gammal-app.mjs <mappe> <personar.json> <utfil>'); process.exit(1); }
+const J = (f) => JSON.parse(readFileSync(join(dir, f), 'utf8')), files = readdirSync(join(dir, 'data')), first = (s) => s.trim().split(/\s+/)[0].toLowerCase();
+const oslo = (day, time) => { const want = Date.parse(`${day}T${time}:00Z`); let x = want; for (let i = 0; i < 2; i++) { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(x).map((q) => [q.type, q.value])); x += want - Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`); } return new Date(x).toISOString(); };
+const days = files.filter((f) => /^\d{4}-\d\d-\d\d\.json$/.test(f)).sort().map((f) => [f.slice(0, 10), J('data/' + f)]);
+// fullt namn: den lengste skrivemåten nokon har brukt med same førenamn
+const used = new Set(days.flatMap(([, d]) => Object.values(d.done ?? {}).map((x) => x.namn))), members = Object.entries(JSON.parse(readFileSync(people, 'utf8'))).map(([pid, n]) => ({ pid, name: [n, ...[...used].filter((u) => first(u) === first(n))].sort((a, b) => b.length - a.length)[0] }));
+const near = (a, b) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1;   // éin bokstav feil
+const pid = (n) => (members.find((m) => first(m.name) === first(n)) ?? members.find((m) => near(first(m.name), first(n))))?.pid;
+const o = J('data/oppgaver.json'), tasks = []; const push = (list, weekday) => list.forEach((x, i) => tasks.push({ key: x.id, title: x.t, detail: x.s, weekday, part: { dag: 'day', kveld: 'evening' }[x.vakt], important: !!x.viktig, cleaning: !!x.reinhald, sort: i })); push(o.daily.tasks, 0); for (const [d, w] of Object.entries(o.week)) push(w.tasks ?? [], +d);
+const title = new Map(tasks.map((t) => [t.key, t.title])), text = (k) => (k == null ? undefined : typeof k === 'string' ? k : k.tekst ?? JSON.stringify(k));
+const completions = days.flatMap(([day, d]) => Object.entries(d.done ?? {}).map(([id, x]) => ({ key: `${day}/${id}`, task: id, title: x.oppg ?? title.get(id) ?? id, day, pid: pid(x.namn), name: x.namn, at: new Date(x.tid).toISOString(), comment: text(x.kommentar ?? x.komm) })));
+const next = (d) => new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+const shifts = Object.entries(J('data/vakter.json').vakter).flatMap(([day, v]) => v.map((s) => ({ key: `${day}/${s.id}/${s.fra}`, pid: s.id, from: oslo(day, s.fra), to: oslo(s.til <= s.fra ? next(day) : day, s.til) })));
+const records = []; const walk = (d) => readdirSync(join(dir, d)).forEach((f) => { const p = join(d, f); if (statSync(join(dir, p)).isDirectory()) return f === 'push' ? 0 : walk(p); const key = relative('data', p); if (/\.json$/.test(f)) records.push({ kind: 'fil', key, payload: J(p) }); else records.push({ kind: 'bilete', key, payload: { type: 'image/' + f.split('.').pop().replace('jpg', 'jpeg'), base64: readFileSync(join(dir, p)).toString('base64') } }); });
+walk('data'); if (existsSync(join(dir, 'ik.json'))) records.push({ kind: 'fil', key: 'ik.json', payload: J('ik.json') });
+writeFileSync(out, JSON.stringify({ format: 'krambua-1', laga: new Date().toISOString(), members, tasks, completions, shifts, message: o.melding || undefined, records }));
+console.log({ members: members.length, tasks: tasks.length, completions: completions.length, 'utan kopla person': completions.filter((c) => !c.pid).length, 'oppgåve finst ikkje lenger': completions.filter((c) => !title.has(c.task)).length, shifts: shifts.length, records: records.length, MB: +(statSync(out).size / 1e6).toFixed(2) });

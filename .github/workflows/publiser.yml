@@ -1,0 +1,40 @@
+# Testar kvar endring. Publiserer berre frå main, og berre når Pages står på «GitHub Actions».
+name: Test og publiser
+on:
+  push: { branches: [main, utvikling] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    env: { PGHOST: localhost, PGPORT: 5432, PGUSER: postgres }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:db
+  publiser:
+    if: github.ref == 'refs/heads/main' && vars.VITE_SUPABASE_URL != ''
+    needs: test
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages, url: '${{ steps.p.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run build
+        env: { VITE_SUPABASE_URL: '${{ vars.VITE_SUPABASE_URL }}', VITE_SUPABASE_KEY: '${{ vars.VITE_SUPABASE_KEY }}' }
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
+      - id: p
+        uses: actions/deploy-pages@v4

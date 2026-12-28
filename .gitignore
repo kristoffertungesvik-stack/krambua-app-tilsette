@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.local
+# eksportar og sikkerheitskopiar med personopplysningar skal aldri i git
+/backup/
+/migrering-ut/
+*.csv
+*.bundle
+*.dump
+test-results/
+.DS_Store
