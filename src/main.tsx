@@ -22,7 +22,7 @@ const Timesheets = lazy(() => import('./admin/Timesheets').then((m) => ({ defaul
 const Staff = lazy(() => import('./admin/Staff').then((m) => ({ default: m.Staff })));
 const Settings = lazy(() => import('./admin/Settings').then((m) => ({ default: m.Settings })));
 
-const useRoute = () => { const get = () => location.hash.replace(/^#\/?/, '').split('?')[0]; const [r, set] = useState(get); useEffect(() => { const f = () => { set(get()); scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []); return [r, (p: string) => { location.hash = '/' + p; }] as const; };
+const useRoute = () => { const get = () => location.hash.replace(/^#\/?/, '').split('?')[0].replace('-', '/'); const [r, set] = useState(get); useEffect(() => { const f = () => { set(get()); scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []); return [r, (p: string) => { location.hash = p.replace('/', '-') || 'heim'; }] as const; };
 
 /** Loggar ut når appen har lege ubrukt: 12 timar for leiarar, 14 dagar for tilsette */
 function useIdle(leads: boolean, on: boolean) {
@@ -70,10 +70,10 @@ function Shell() {
   return <div className="min-[900px]:pl-[264px]">
     <aside className="fixed inset-y-0 left-0 hidden w-[264px] flex-col gap-6 p-4 min-[900px]:flex"><div className="glass flex h-full flex-col rounded-[26px] p-4" style={{ boxShadow: 'var(--shadow)' }}><div className="mb-6 flex items-center gap-3 px-1"><img src={import.meta.env.BASE_URL + 'icon-192.png'} alt="" width={42} height={42} className="rounded-[12px]" /><b className="text-lg tracking-tight">KRAMBUA</b></div>
       {mode && <div className="mb-5">{mode}</div>}<nav className="space-y-1" aria-label={t('Hovudmeny', 'Hovedmeny', 'Main menu')}>{tabs.map((x) => <button key={x.id} aria-current={cur === x.id ? 'page' : undefined} onClick={() => open(x.id)} className="press relative flex min-h-[46px] w-full items-center gap-3 rounded-[14px] px-3 font-semibold" style={cur === x.id ? { color: 'var(--brand)', background: 'var(--fill)' } : undefined}><x.icon size={21} strokeWidth={2} />{x.label}</button>)}</nav><p className="small mt-auto truncate px-1 text-muted">{me.display_name}</p></div></aside>
-    <main className="page mx-auto max-w-[1180px]">{mode && <div className="mb-5 min-[900px]:hidden">{mode}</div>}<div key={(admin ? 'a' : 's') + cur}><Suspense fallback={<Skeleton h={320} />}>{page}</Suspense></div></main>
+    <main className="page mx-auto max-w-[1180px]">{import.meta.env.MODE === 'demo' && <p className="small mb-3 text-center text-muted">{t('Demo med oppdikta folk. Ingenting blir lagra.', 'Demo med oppdiktede folk. Ingenting blir lagret.', 'Demo with made-up people. Nothing is saved.')}</p>}{mode && <div className="mb-5 min-[900px]:hidden">{mode}</div>}<div key={(admin ? 'a' : 's') + cur}><Suspense fallback={<Skeleton h={320} />}>{page}</Suspense></div></main>
     <nav className="tabs glass fixed inset-x-3 z-30 mx-auto flex max-w-md rounded-[28px] p-1.5 min-[900px]:hidden" aria-label={t('Hovudmeny', 'Hovedmeny', 'Main menu')}>{tabs.map((x) => <button key={x.id} className="tab" aria-current={cur === x.id ? 'page' : undefined} onClick={() => open(x.id)}>{cur === x.id && <motion.i layoutId="tab" className="on" transition={spring} />}<x.icon size={23} strokeWidth={cur === x.id ? 2.3 : 1.9} /><span>{x.label}</span></button>)}</nav>
   </div>;
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><MotionConfig reducedMotion="user"><I18n><Toasts><Root /></Toasts></I18n></MotionConfig></StrictMode>);
-if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {});
+if (import.meta.env.PROD && import.meta.env.MODE !== 'demo' && 'serviceWorker' in navigator) navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {});

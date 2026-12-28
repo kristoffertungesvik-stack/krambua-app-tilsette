@@ -12,7 +12,12 @@ const csp = (db: string): Plugin => ({
   },
 });
 
+/** Demoen: same app, men databasen er bytt ut med oppdikta data i minnet */
+const demo: Plugin = { name: 'demo', enforce: 'pre', resolveId(id) { return /\/supabase$/.test(id) && id.startsWith('.') ? `${process.cwd()}/src/demo/supabase.ts` : null; },
+  transformIndexHtml: (h) => h.replace(/<link rel="manifest".*\n/, '').replace(/<title>.*<\/title>/, '<title>Krambua-appen, demo</title>\n<meta name="claude:search" content="Klikkbar demo av personalappen til Krambua med oppdikta folk. Stemple inn og ut, ta pause, kryss av oppgåver, sjå vaktplan og timar, og opne kontrollpanelet for å godkjenne timelister. Ser ut som ein mobilapp i lyst og mørkt.">') };
+
 export default defineConfig(({ mode }) => {
+  if (mode === 'demo') return { base: './', plugins: [demo, react(), tailwind()], build: { target: 'es2022', outDir: 'dist-demo', assetsInlineLimit: 0 } };
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const key = env.VITE_SUPABASE_KEY ?? '';
   // stoppar bygget om nokon legg inn ein hemmeleg nøkkel ved eit uhell

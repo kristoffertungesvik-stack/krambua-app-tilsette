@@ -17,7 +17,7 @@ export function Login() {
   const { t } = useI18n(); const [busy, run] = useAct();
   const [mode, setMode] = useState<'in' | 'new'>('in'); const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [google, setGoogle] = useState(false);
   // vis Google-knappen berre når Google faktisk er sett opp i Supabase, så ingen knapp er død
-  useEffect(() => { fetch(import.meta.env.VITE_SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: import.meta.env.VITE_SUPABASE_KEY } }).then((r) => r.json()).then((s) => setGoogle(!!s?.external?.google)).catch(() => {}); }, []);
+  useEffect(() => { if (import.meta.env.MODE !== 'demo') fetch(import.meta.env.VITE_SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: import.meta.env.VITE_SUPABASE_KEY } }).then((r) => r.json()).then((s) => setGoogle(!!s?.external?.google)).catch(() => {}); }, []);
   const go = () => run(async () => {
     if (mode === 'in') { const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) throw error; return; }
     if (pw.length < 10) throw new Error('Password should');
