@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Coffee, LogIn, LogOut, MapPin, Play } from 'lucide-react';
-import { entries, position, refresh, useApp, useLoad, useNow } from '../lib/app';
+import { entries, mutate, position, refresh, useApp, useLoad, useNow } from '../lib/app';
 import { useI18n } from '../lib/i18n';
 import { rows, rpc, sb } from '../lib/supabase';
-import { addDays, at, cap, clock, dayOf, fmtDay, hm, hms, sum } from '../lib/time';
-import type { Entry, Shift } from '../lib/types';
-import { Confirm, Head, Note, Section, Sheet, Skeleton, Failed, useAct, GeoPill } from '../ui/ui';
+import { addDays, at, clock, dayOf, hm, hms, sum } from '../lib/time';
+import type { Shift } from '../lib/types';
+import { Confirm, Note, Sheet, useAct } from '../ui/ui';
 import { span, Timeline } from '../ui/Timeline';
 import { EntrySheet, type Draft } from '../ui/EntrySheet';
 import { useTasks } from './Tasks';
@@ -30,15 +30,17 @@ export const pick = (m: Mine, now: number) => {
 };
 
 export function ClockCard({ mine }: { mine: Mine }) {
-  const { t } = useI18n(); const { org } = useApp(); const now = useNow(); const [busy, run] = useAct();
+  const { t } = useI18n(); const { org, me } = useApp(); const now = useNow(); const [busy, run] = useAct();
   const [early, setEarly] = useState(false); const [out, setOut] = useState(false); const [fix, setFix] = useState<Draft | null>(null);
   const { open, shift, today } = pick(mine, now); const pause = open?.breaks.find((b) => !b.ended_at);
   const h = t('t', 't', 'h'), left = useTasks(open, shift).left;
   const args = async () => ({ p_org: org.id, ...(org.gps_enabled ? await position() : {}) });
-  const act = (fn: string, ok: string, withPos = false) => run(async () => { await rpc(fn, withPos ? await args() : { p_org: org.id }); try { navigator.vibrate?.(12); } catch { /* */ } refresh(); }, ok);
+  // vis endringa med ein gong; går det ikkje, hentar me fasiten att og seier frå
+  const show = (fn: string) => mutate<Mine>('mine:', (d) => { const t = new Date().toISOString(); return { ...d, es: fn === 'clock_in' ? [...d.es, { id: 'ny', member_id: me.id, shift_id: shift?.id ?? null, started_at: t, ended_at: null, manual_break_min: 0, status: 'open', source: 'clock', geo_in: 'off', geo_out: null, note: null, edited: false, decision_comment: null, decided_at: null, decided_by: null, self_approved: false, breaks: [] }] : fn === 'clock_out' ? d.es.map((e) => (e.ended_at ? e : { ...e, ended_at: t, status: 'submitted' as const })) : d.es }; });
+  const act = (fn: string, ok: string, withPos = false) => run(async () => { try { navigator.vibrate?.(12); } catch { /* */ } const a = withPos ? await args() : { p_org: org.id }; show(fn); try { await rpc(fn, a); } finally { refresh(); } }, ok);
   const doIn = () => { setEarly(false); act('clock_in', t('Du er stempla inn', 'Du er stemplet inn', 'You are clocked in'), true); };
   const minsTo = shift ? (Date.parse(shift.starts_at) - now) / 6e4 : 0;
-  const doOut = async () => { if (await act('clock_out', t('Du er stempla ut. Takk for i dag!', 'Du er stemplet ut. Takk for i dag!', 'You are clocked out. Thank you!'), true)) setOut(false); };
+  const doOut = () => { const n = hm(sum(open!, org).total, h); setOut(false); act('clock_out', t(`Takk for i dag! Du jobba ${n}.`, `Takk for i dag! Du jobbet ${n}.`, `Thank you! You worked ${n}.`), true); };
   const worked = open ? sum(open, org, now) : null; const [a, b] = span(shift ? [shift] : [], today, now);
   const late = open && shift && now > Date.parse(shift.ends_at) + 45 * 6e4, long = open && now - Date.parse(open.started_at) > 12 * 36e5;
   return <div className="card p-5">
@@ -48,8 +50,8 @@ export function ClockCard({ mine }: { mine: Mine }) {
       <p className="mb-4 text-center text-muted">{pause ? t('pause sidan', 'pause siden', 'on break since') + ' ' + clock(pause.started_at) : worked!.breaks >= 0.5 ? `${hm(worked!.breaks, h)} ${t('pause i dag', 'pause i dag', 'break today')}` : t('sidan du stempla inn', 'siden du stemplet inn', 'since you clocked in')}</p>
       <Timeline shift={shift} entries={today} now={now} from={a} to={b} labels />
       {(late || long) && <div className="mt-4"><Note kind="wait">{t('Gløymde du å stemple ut?', 'Glemte du å stemple ut?', 'Did you forget to clock out?')} <button className="font-bold underline underline-offset-2" onClick={() => setFix({ entry: open, end: shift && late ? clock(shift.ends_at) : '' })}>{t('Rett sluttida', 'Rett sluttiden', 'Correct the end time')}</button></Note></div>}
-      <div className="mt-5 grid grid-cols-2 gap-3">
-        {pause ? <button className="btn go !min-h-[60px] whitespace-nowrap !px-2" disabled={busy} onClick={() => act('end_break', t('Pausen er slutt', 'Pausen er slutt', 'Break ended'))}><Play size={20} />{t('Avslutt pause', 'Avslutt pause', 'End break')}</button>
+      <div className={'mt-5 grid gap-3 ' + (org.use_breaks || pause ? 'grid-cols-2' : '')}>
+        {!org.use_breaks && !pause ? null : pause ? <button className="btn go !min-h-[60px] whitespace-nowrap !px-2" disabled={busy} onClick={() => act('end_break', t('Pausen er slutt', 'Pausen er slutt', 'Break ended'))}><Play size={20} />{t('Avslutt pause', 'Avslutt pause', 'End break')}</button>
           : <button className="btn !min-h-[60px] whitespace-nowrap !px-2" disabled={busy} onClick={() => act('start_break', t('God pause!', 'God pause!', 'Enjoy your break!'))}><Coffee size={20} />{t('Start pause', 'Start pause', 'Start break')}</button>}
         <button className="btn ink !min-h-[60px] whitespace-nowrap !px-2" disabled={busy} onClick={() => (left.length ? setOut(true) : doOut())}><LogOut size={20} />{t('Stemple ut', 'Stemple ut', 'Clock out')}</button></div>
     </> : <>
@@ -65,16 +67,4 @@ export function ClockCard({ mine }: { mine: Mine }) {
       <div className="grid grid-cols-2 gap-3"><button className="btn" onClick={() => setOut(false)}>{t('Tilbake', 'Tilbake', 'Back')}</button><button className="btn ink" disabled={busy} onClick={doOut}>{t('Stemple ut', 'Stemple ut', 'Clock out')}</button></div></Sheet>
     <EntrySheet draft={fix} onClose={() => setFix(null)} />
   </div>;
-}
-
-export function ClockPage() {
-  const { t, loc } = useI18n(); const { org } = useApp(); const m = useMine(); const [fix, setFix] = useState<Draft | null>(null); const day = dayOf(Date.now());
-  const ev = (e: Entry): [string, string][] => [[e.started_at, t('Inn', 'Inn', 'In')], ...e.breaks.flatMap((b) => [[b.started_at, t('Pause', 'Pause', 'Break')], ...(b.ended_at ? [[b.ended_at, t('Tilbake', 'Tilbake', 'Back')]] : [])] as [string, string][]), ...(e.ended_at ? [[e.ended_at, t('Ut', 'Ut', 'Out')] as [string, string]] : [])];
-  const today = m.data ? pick(m.data, Date.now()).today : [];
-  return <><Head title={t('Stemple', 'Stemple', 'Clock')} sub={cap(fmtDay(day, loc))} />
-    <div className="grid gap-6 min-[1100px]:grid-cols-2"><div>{m.data ? <ClockCard mine={m.data} /> : m.error ? <Failed error={m.error} retry={m.reload} /> : <Skeleton h={250} />}</div>
-      <div>{today.length > 0 && <Section title={t('I dag', 'I dag', 'Today')}><div className="card rows">{today.flatMap((e) => [...ev(e).map(([at, l], i) => <div key={e.id + i} className="row !min-h-[48px]"><span className="num w-14 font-semibold">{clock(at)}</span><span>{l}</span></div>), e.geo_in !== 'off' ? <div key={e.id + 'g'} className="row flex-wrap !min-h-[48px]"><GeoPill g={e.geo_in} what={t('Inn', 'Inn', 'In')} /><GeoPill g={e.geo_out} what={t('Ut', 'Ut', 'Out')} /></div> : null])}</div>
-        {today.some((e) => e.ended_at) && <p className="mt-2 px-1 text-muted">{t('Til saman', 'Til sammen', 'In total')} {hm(today.filter((e) => e.ended_at).reduce((n, e) => n + sum(e, org).total, 0), t('t', 't', 'h'))}</p>}</Section>}
-        <button className="btn w-full" onClick={() => setFix({ day })}>{t('Gløymde du å stemple? Før timar', 'Glemte du å stemple? Før timer', 'Forgot to clock? Enter hours')}</button></div></div>
-    <EntrySheet draft={fix} onClose={() => setFix(null)} /></>;
 }

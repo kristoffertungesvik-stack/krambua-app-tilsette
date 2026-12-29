@@ -37,8 +37,8 @@ export function Hours() {
     {q.error && !q.data ? <Failed error={q.error} retry={q.reload} /> : !q.data ? <Skeleton h={300} /> : <div className="grid items-start gap-5 min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
       <div className="space-y-3"><div className="card p-5"><p className="text-muted">{t('Til saman', 'Til sammen', 'In total')}</p><p className="num text-[2.6rem] font-bold leading-tight tracking-[-.03em]">{hm(tot.total, h)}</p>
         {sumParts(tot, t).length > 0 && <dl className="mt-3 space-y-1.5 border-t border-line pt-3">{sumParts(tot, t).map(([l, n]) => <div key={l} className="flex justify-between"><dt className="text-muted">{l}</dt><dd className="num font-medium">{hm(n, h)}</dd></div>)}</dl>}
-        <p className="small mt-3 text-muted">{org.breaks_paid ? t('Pausar er medrekna i arbeidstida.', 'Pauser er medregnet i arbeidstiden.', 'Breaks count as working time.') : t('Pausar er trekte frå.', 'Pauser er trukket fra.', 'Breaks are deducted.')}</p></div>
-        <button className="btn w-full" onClick={() => setFix({})}><Plus size={19} />{t('Før timar', 'Før timer', 'Enter hours')}</button></div>
+        {org.use_breaks && <p className="small mt-3 text-muted">{org.breaks_paid ? t('Pausar er medrekna i arbeidstida.', 'Pauser er medregnet i arbeidstiden.', 'Breaks count as working time.') : t('Pausar er trekte frå.', 'Pauser er trukket fra.', 'Breaks are deducted.')}</p>}</div>
+        <button className="btn w-full" onClick={() => setFix({})}><Plus size={19} />{t('Gløymde du å stemple? Før timar', 'Glemte du å stemple? Før timer', 'Forgot to clock? Enter hours')}</button></div>
       {es.length ? <ul className="card rows">{es.map((e) => <EntryRow key={e.id} e={e} onEdit={e.status === 'submitted' || e.status === 'rejected' ? () => setFix({ entry: e }) : undefined} />)}</ul> : <Empty>{t('Ingen timar denne månaden.', 'Ingen timer denne måneden.', 'No hours this month.')}</Empty>}</div>}
     <EntrySheet draft={fix} onClose={() => setFix(null)} /></>;
 }

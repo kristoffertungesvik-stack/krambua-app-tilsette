@@ -7,27 +7,32 @@ export interface App { session: Session; org: Org; me: Member; members: Member[]
 export const AppCtx = createContext<App>(null!);
 export const useApp = () => useContext(AppCtx);
 
-const cache = new Map<string, unknown>();   // berre i minnet; borte når appen blir lukka eller du loggar ut
-export const clearCache = () => cache.clear();
-/** Alle opne visingar hentar på nytt */
-export const refresh = () => dispatchEvent(new Event('krambua-refresh'));
+type Slot = { data?: unknown; error: unknown; seq: number; fly: Promise<void> | null; subs: Set<() => void>; fn: () => Promise<unknown> };
+const slots = new Map<string, Slot>();   // berre i minnet; borte når appen blir lukka eller du loggar ut
+const slot = (k: string) => { let s = slots.get(k); if (!s) slots.set(k, (s = { error: null, seq: 0, fly: null, subs: new Set(), fn: async () => undefined })); return s; };
+const tell = (s: Slot) => s.subs.forEach((f) => f());
+function fetchSlot(s: Slot, force = false): Promise<void> {
+  if (s.fly && !force) return s.fly; const n = ++s.seq;
+  const p: Promise<void> = s.fn().then((r) => { if (n === s.seq) { s.data = r; s.error = null; } }, (e) => { if (n === s.seq) s.error = e; }).then(() => { if (n === s.seq) { s.fly = null; tell(s); } });
+  return (s.fly = p);
+}
+export const clearCache = () => { slots.forEach((s) => { s.data = undefined; s.seq++; s.fly = null; }); };
+/** Hentar på nytt det som er framme på skjermen. Med namn: berre det som byrjar slik. */
+export const refresh = (...names: string[]) => { slots.forEach((s, k) => { if (s.subs.size && (!names.length || names.some((x) => k.startsWith(x)))) fetchSlot(s, true); }); };
+/** Endrar det som står på skjermen med ein gong, før serveren har svart. Kall refresh() etterpå, så fasiten kjem inn. */
+export const mutate = <R,>(name: string, f: (d: R) => R) => { slots.forEach((s, k) => { if (k.startsWith(name) && s.data !== undefined) { s.data = f(s.data as R); s.seq++; s.fly = null; tell(s); } }); };
 
-/** Hentar data, viser førre svar medan nytt blir henta, og oppdaterer når appen kjem fram att */
+/** Hentar data, viser førre svar medan nytt blir henta, og oppdaterer når appen kjem fram att. Same namn = same data, henta éin gong. */
 export function useLoad<R>(key: string, fn: () => Promise<R>, everyMs = 0) {
-  const [data, set] = useState<R | undefined>(() => cache.get(key) as R | undefined); const [error, setErr] = useState<unknown>(null);
-  const f = useRef(fn); f.current = fn; const cur = useRef(key); cur.current = key; const seq = useRef(0);
-  const load = useCallback(async () => {
-    const k = cur.current, n = ++seq.current;
-    try { const r = await f.current(); if (k !== cur.current || n !== seq.current) return; cache.set(k, r); set(r); setErr(null); } catch (e) { if (k === cur.current && n === seq.current) setErr(e); }
-  }, []);
+  const s = slot(key); const [, tick] = useState(0); const f = useRef(fn); f.current = fn;
   useEffect(() => {
-    set(cache.get(key) as R | undefined); setErr(null); load();
-    const vis = () => { if (document.visibilityState === 'visible') load(); };
-    document.addEventListener('visibilitychange', vis); addEventListener('online', load); addEventListener('krambua-refresh', load);
-    const iv = everyMs ? setInterval(vis, everyMs) : 0;
-    return () => { document.removeEventListener('visibilitychange', vis); removeEventListener('online', load); removeEventListener('krambua-refresh', load); if (iv) clearInterval(iv); };
-  }, [key, everyMs, load]);
-  return { data, error, reload: load };
+    const upd = () => tick((n) => n + 1); s.subs.add(upd); s.fn = () => f.current(); fetchSlot(s);
+    const vis = () => { if (document.visibilityState === 'visible') fetchSlot(s); };
+    document.addEventListener('visibilitychange', vis); addEventListener('online', vis); const iv = everyMs ? setInterval(vis, everyMs) : 0;
+    return () => { s.subs.delete(upd); document.removeEventListener('visibilitychange', vis); removeEventListener('online', vis); if (iv) clearInterval(iv); };
+  }, [key, everyMs, s]);
+  const reload = useCallback(() => fetchSlot(s, true), [s]);
+  return { data: s.data as R | undefined, error: s.error, reload };
 }
 export function useNow(ms = 1000) { const [n, set] = useState(Date.now); useEffect(() => { const i = setInterval(() => set(Date.now()), ms); return () => clearInterval(i); }, [ms]); return n; }
 

@@ -32,11 +32,15 @@ Ingen system er heilt trygge. Dette er kva som er gjort, og kva som står att av
 | Vakter | Planlegging | Alle tilsette |
 | Stempling, pausar, timar | Løn og lovpålagd oversikt over arbeidstid | Personen sjølv og leiarar |
 | Utførte oppgåver | Oppfølging av drifta | Alle tilsette |
+| Meldingar i Krambua chat | Samarbeid | Alle tilsette |
+| Meldingar mellom to | Samarbeid | Berre dei to i appen, heller ikkje eigaren. Den som har tilgang til Supabase-kontoen, kan teknisk sett lese databasen |
+| Vaktbyte | Planlegging | Dei det gjeld og leiarar; vakter lagde ut til alle ser alle |
 | Resultat av posisjonskontroll | Berre om det er slått på | Personen sjølv og leiarar |
 
 - **Innsyn og eksport:** Profil → «Last ned alt som er lagra om meg».
 - **Retting:** Timar → «Rett timane», eller gjennom leiar.
 - **Sletting:** Deaktiver personen, og vel «Slett personopplysningane» når de ikkje lenger må ta vare på dei. Timetala står att utan namn.
+- **Chat:** Sletta meldingar blir borte frå databasen, ikkje berre gøymde. Bestem kor lenge gamle meldingar skal liggje, og sei det til dei tilsette. Arbeidsgjevar har ikkje fri rett til å lese private meldingar mellom tilsette; sjå forskrift om arbeidsgjevar sitt innsyn i e-post.
 - **Lagringstid:** Verksemda må sjølv fastsetje ho. Timelister kan vere del av rekneskapsmaterialet, så avklar med rekneskapsføraren før noko blir sletta.
 - **Leverandørar:** Supabase (database og innlogging, Stockholm; selskapet er amerikansk, så skriv under databehandlaravtalen deira), GitHub (berre koden og den tomme appen), Google (berre innlogging, for dei som vel det).
 

@@ -14,7 +14,7 @@ Etter overgangen kan det gamle Supabase-prosjektet leggjast ned.
 
 Gratisversjonen tek ingen kopi. Kvar veke, og alltid før endringar i databasen:
 
-- **Enklast:** Kontrollpanel → Oppsett → «Last ned sikkerheitskopi». Fila inneheld personopplysningar. Legg ho på ein kryptert disk, ikkje i GitHub eller i ei delt mappe.
+- **Enklast:** Kontrollpanel → Oppsett → «Last ned sikkerheitskopi». Fila inneheld personopplysningar, og alt utanom private meldingar mellom andre. Legg ho på ein kryptert disk, ikkje i GitHub eller i ei delt mappe.
 - **Heilt fullstendig**, med innloggingar: `supabase db dump` med Supabase CLI.
 
 ## Gjenoppretting

@@ -13,7 +13,7 @@ const ToastCtx = createContext<(text: string, bad?: boolean) => void>(() => {});
 export const useToast = () => useContext(ToastCtx);
 export function Toasts({ children }: { children: ReactNode }) {
   const [list, set] = useState<Toast[]>([]); const n = useRef(0);
-  const push = useCallback((text: string, bad?: boolean) => { const id = ++n.current; set([{ id, text, bad }]); setTimeout(() => set((l) => l.filter((x) => x.id !== id)), bad ? 6000 : 3200); }, []);
+  const push = useCallback((text: string, bad?: boolean) => { const id = ++n.current; set([{ id, text, bad }]); setTimeout(() => set((l) => l.filter((x) => x.id !== id)), bad ? 5000 : 2200); }, []);
   return <ToastCtx.Provider value={push}>{children}{createPortal(
     <div className="pointer-events-none fixed inset-x-0 top-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ paddingTop: 'calc(12px + env(safe-area-inset-top, 0px))' }} role="status" aria-live="polite">
       <AnimatePresence initial={false}>{list.map((x) => (

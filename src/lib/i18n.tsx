@@ -22,6 +22,15 @@ export function I18n({ children }: { children: ReactNode }) {
 export function errorText(e: unknown, t: T): string {
   const m = (e as { message?: string })?.message ?? String(e);
   const all: Record<string, string> = {
+    BREAKS_OFF: t('Pause er ikkje i bruk.', 'Pause er ikke i bruk.', 'Breaks are not in use.'),
+    BAD_SHIFT: t('Denne vakta kan ikkje bytast. Ho kan vere endra eller alt i gang.', 'Denne vakten kan ikke byttes. Den kan være endret eller allerede i gang.', 'This shift cannot be swapped. It may have changed or already started.'),
+    SWAP_BUSY: t('Vakta er alt med i eit byte.', 'Vakten er allerede med i et bytte.', 'This shift is already part of a swap.'),
+    SWAP_GONE: t('Bytet gjeld ikkje lenger.', 'Byttet gjelder ikke lenger.', 'This swap is no longer valid.'),
+    SHIFT_CLASH_OTHER: t('Den andre har alt ei vakt på same tid.', 'Den andre har allerede en vakt på samme tid.', 'The other person already has a shift at that time.'),
+    SHIFT_CLASH: t('Du har alt ei vakt på same tid.', 'Du har allerede en vakt på samme tid.', 'You already have a shift at that time.'),
+    OWN_SWAP: t('Ein annan leiar må godkjenne ditt eige byte.', 'En annen leder må godkjenne ditt eget bytte.', 'Another manager must approve your own swap.'),
+    NOT_YOURS_ORDER: t('Berre den som la inn vara, eller ein leiar, kan slette ho.', 'Bare den som la inn varen, eller en leder, kan slette den.', 'Only the person who added it, or a manager, can delete it.'),
+    TOO_LONG_TEXT: t('Meldinga er for lang.', 'Meldingen er for lang.', 'The message is too long.'), BAD_EAN: t('Strekkoden er ikkje gyldig.', 'Strekkoden er ikke gyldig.', 'The barcode is not valid.'),
     ALREADY_IN: t('Du er alt stempla inn.', 'Du er allerede stemplet inn.', 'You are already clocked in.'),
     NOT_IN: t('Du er ikkje stempla inn.', 'Du er ikke stemplet inn.', 'You are not clocked in.'),
     ON_BREAK: t('Pausen er alt i gang.', 'Pausen er allerede i gang.', 'You are already on a break.'),

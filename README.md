@@ -1,6 +1,6 @@
 # KRAMBUA
 
-Personalapp for Krambua Bensin & Storkiosk: stempling, timelister, vaktplan, dagsoppgåver og kontrollpanel. React, TypeScript, Vite og Tailwind, med Supabase (PostgreSQL) i EU.
+Personalapp for Krambua Bensin & Storkiosk: stempling, timelister, vaktplan, vaktbyte, gjeremål, varebestilling, chat og kontrollpanel. React, TypeScript, Vite og Tailwind, med Supabase (PostgreSQL) i EU.
 
 Kjeldekoden inneheld ingen namn, timar eller nøklar. Alt slikt ligg i databasen, bak innlogging.
 
@@ -9,8 +9,10 @@ Kjeldekoden inneheld ingen namn, timar eller nøklar. Alt slikt ligg i databasen
 | Fase | Innhald | Status |
 |---|---|---|
 | 1 | Innlogging, roller, tofaktor, tilsette, stempling, valfri GPS, timelister, godkjenning, CSV | Ferdig, testa lokalt |
-| 2 | Bytte av vakter, ledige vakter, ferie og fråvær, varsling | Ikkje starta |
-| 3 | Meldingar, sjekklister, og flytting av bestilling, vask, internkontroll, temperatur, avvik, beredskap og bilete | Ikkje starta. Dataa blir henta inn alt i fase 1 og ligg trygt i `legacy_records` |
+| 2 | Vaktbyte og ledige vakter med godkjenning | Ferdig, testa lokalt |
+| 2 | Ferie og fråvær, varsling på telefonen | Ikkje starta |
+| 3 | Krambua chat, gjeremål per vakt, varebestilling med strekkode | Ferdig, testa lokalt |
+| 3 | Flytting av vask, internkontroll, temperatur, avvik, beredskap og bilete | Ikkje starta. Dataa blir henta inn alt i fase 1 og ligg trygt i `legacy_records` |
 | 4 | Løn, budsjett, rapportar | Ikkje starta |
 
 Dagens appar held fram som før til den nye er godkjend.

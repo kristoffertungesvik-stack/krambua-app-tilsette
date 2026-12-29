@@ -2,7 +2,7 @@ import { lazy, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, us
 import { createRoot } from 'react-dom/client';
 import type { Session } from '@supabase/supabase-js';
 import { motion, MotionConfig } from 'motion/react';
-import { CalendarDays, ClipboardCheck, Clock3, House, LayoutDashboard, ListChecks, Settings2, UserRound, UsersRound, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ClipboardCheck, Clock3, House, LayoutDashboard, ListChecks, MessageCircle, PackagePlus, Settings2, UserRound, UsersRound, type LucideIcon } from 'lucide-react';
 import './index.css';
 import { AppCtx, clearCache, refresh, useApp, type App as Ctx } from './lib/app';
 import { I18n, useI18n, type Lang } from './lib/i18n';
@@ -11,7 +11,10 @@ import type { Member, Org } from './lib/types';
 import { Failed, Seg, Skeleton, spring, Toasts } from './ui/ui';
 import { Frame, Invite, Login, TwoFactor } from './pages/Auth';
 import { Home } from './pages/Home';
-import { ClockPage } from './pages/Clock';
+import { Todo } from './pages/Tasks';
+import { Chat, useChat } from './pages/Chat';
+import { Orders, useOrders } from './pages/Orders';
+import { useSwaps } from './pages/Swaps';
 import { Plan } from './pages/Plan';
 import { Hours } from './pages/Hours';
 import { Profile } from './pages/Profile';
@@ -58,20 +61,23 @@ function Root() {
   return <AppCtx.Provider value={value}><Shell /></AppCtx.Provider>;
 }
 
-type Tab = { id: string; label: string; icon: LucideIcon };
+type Tab = { id: string; label: string; icon: LucideIcon; n?: number; side?: boolean };
 function Shell() {
-  const { t } = useI18n(); const [route, go] = useRoute(); const { leads, aal2, reload, me } = useApp(); const admin = leads && route.startsWith('admin'); const sub = admin ? route.split('/')[1] ?? '' : route;
-  const staff: Tab[] = [{ id: '', label: t('Heim', 'Hjem', 'Home'), icon: House }, { id: 'vaktplan', label: t('Vaktplan', 'Vaktplan', 'Schedule'), icon: CalendarDays }, { id: 'stemple', label: t('Stemple', 'Stemple', 'Clock'), icon: Clock3 }, { id: 'timar', label: t('Timar', 'Timer', 'Hours'), icon: ListChecks }, { id: 'profil', label: t('Profil', 'Profil', 'Profile'), icon: UserRound }];
-  const boss: Tab[] = [{ id: '', label: t('Oversikt', 'Oversikt', 'Overview'), icon: LayoutDashboard }, { id: 'timelister', label: t('Timelister', 'Timelister', 'Timesheets'), icon: ClipboardCheck }, { id: 'vakter', label: t('Vaktplan', 'Vaktplan', 'Schedule'), icon: CalendarDays }, { id: 'tilsette', label: t('Tilsette', 'Ansatte', 'Staff'), icon: UsersRound }, { id: 'oppsett', label: t('Oppsett', 'Oppsett', 'Settings'), icon: Settings2 }];
+  const { t } = useI18n(); const [route, go] = useRoute(); const { leads, aal2, reload, me } = useApp(); const admin = leads && route.startsWith('admin'); const [a, b = ''] = route.split('/'); const sub = admin ? b : a;
+  // haldne varme her, så fanene er klare i det du trykkjer
+  const unread = (useChat().data ?? []).reduce((n, r) => n + r.unread, 0), swaps = useSwaps().data ?? []; useOrders();
+  const staff: Tab[] = [{ id: '', label: t('Heim', 'Hjem', 'Home'), icon: House }, { id: 'gjeremal', label: t('Gjeremål', 'Gjøremål', 'To do'), icon: ListChecks }, { id: 'vakter', label: t('Vakter', 'Vakter', 'Shifts'), icon: CalendarDays, n: swaps.filter((s) => s.status === 'asked' && s.to_member === me.id).length }, { id: 'bestill', label: t('Bestill', 'Bestill', 'Order'), icon: PackagePlus }, { id: 'chat', label: 'Chat', icon: MessageCircle, n: unread }, { id: 'timar', label: t('Timar', 'Timer', 'Hours'), icon: Clock3, side: true }, { id: 'profil', label: t('Profil', 'Profil', 'Profile'), icon: UserRound, side: true }];
+  const boss: Tab[] = [{ id: '', label: t('Oversikt', 'Oversikt', 'Overview'), icon: LayoutDashboard, n: aal2 ? swaps.filter((s) => s.status === 'waiting').length : 0 }, { id: 'timelister', label: t('Timelister', 'Timelister', 'Timesheets'), icon: ClipboardCheck }, { id: 'vakter', label: t('Vaktplan', 'Vaktplan', 'Schedule'), icon: CalendarDays }, { id: 'tilsette', label: t('Tilsette', 'Ansatte', 'Staff'), icon: UsersRound }, { id: 'oppsett', label: t('Oppsett', 'Oppsett', 'Settings'), icon: Settings2 }];
   const tabs = admin ? boss : staff; const cur = tabs.some((x) => x.id === sub) ? sub : ''; const open = (id: string) => go(admin ? (id ? 'admin/' + id : 'admin') : id);
   const mode = leads && <Seg label={t('Visning', 'Visning', 'View')} value={admin ? 'a' : 's'} onChange={(v) => go(v === 'a' ? 'admin' : '')} options={[['s', t('Tilsett', 'Ansatt', 'Staff')], ['a', t('Kontrollpanel', 'Kontrollpanel', 'Control panel')]]} />;
   const page = admin ? (!aal2 ? <TwoFactor onDone={async () => { await reload(); refresh(); }} /> : cur === 'timelister' ? <Timesheets /> : cur === 'vakter' ? <Plan admin key="a" /> : cur === 'tilsette' ? <Staff /> : cur === 'oppsett' ? <Settings /> : <Overview go={open} />)
-    : cur === 'vaktplan' ? <Plan key="s" /> : cur === 'stemple' ? <ClockPage /> : cur === 'timar' ? <Hours /> : cur === 'profil' ? <Profile /> : <Home go={open} />;
+    : cur === 'gjeremal' ? <Todo /> : cur === 'vakter' ? <Plan key="s" /> : cur === 'bestill' ? <Orders /> : cur === 'chat' ? <Chat to={b} go={go} /> : cur === 'timar' ? <Hours /> : cur === 'profil' ? <Profile go={go} /> : <Home go={go} />;
+  const dot = (x: Tab) => !!x.n && <span className="badge" aria-label={`${x.n} ${t('nye', 'nye', 'new')}`}>{x.n > 99 ? '99' : x.n}</span>;
   return <div className="min-[900px]:pl-[264px]">
     <aside className="fixed inset-y-0 left-0 hidden w-[264px] flex-col gap-6 p-4 min-[900px]:flex"><div className="glass flex h-full flex-col rounded-[26px] p-4" style={{ boxShadow: 'var(--shadow)' }}><div className="mb-6 flex items-center gap-3 px-1"><img src={import.meta.env.BASE_URL + 'icon-192.png'} alt="" width={42} height={42} className="rounded-[12px]" /><b className="text-lg tracking-tight">KRAMBUA</b></div>
-      {mode && <div className="mb-5">{mode}</div>}<nav className="space-y-1" aria-label={t('Hovudmeny', 'Hovedmeny', 'Main menu')}>{tabs.map((x) => <button key={x.id} aria-current={cur === x.id ? 'page' : undefined} onClick={() => open(x.id)} className="press relative flex min-h-[46px] w-full items-center gap-3 rounded-[14px] px-3 font-semibold" style={cur === x.id ? { color: 'var(--brand)', background: 'var(--fill)' } : undefined}><x.icon size={21} strokeWidth={2} />{x.label}</button>)}</nav><p className="small mt-auto truncate px-1 text-muted">{me.display_name}</p></div></aside>
-    <main className="page mx-auto max-w-[1180px]">{import.meta.env.MODE === 'demo' && <p className="small mb-3 text-center text-muted">{t('Demo med oppdikta folk. Ingenting blir lagra.', 'Demo med oppdiktede folk. Ingenting blir lagret.', 'Demo with made-up people. Nothing is saved.')}</p>}{mode && <div className="mb-5 min-[900px]:hidden">{mode}</div>}<div key={(admin ? 'a' : 's') + cur}><Suspense fallback={<Skeleton h={320} />}>{page}</Suspense></div></main>
-    <nav className="tabs glass fixed inset-x-3 z-30 mx-auto flex max-w-md rounded-[28px] p-1.5 min-[900px]:hidden" aria-label={t('Hovudmeny', 'Hovedmeny', 'Main menu')}>{tabs.map((x) => <button key={x.id} className="tab" aria-current={cur === x.id ? 'page' : undefined} onClick={() => open(x.id)}>{cur === x.id && <motion.i layoutId="tab" className="on" transition={spring} />}<x.icon size={23} strokeWidth={cur === x.id ? 2.3 : 1.9} /><span>{x.label}</span></button>)}</nav>
+      {mode && <div className="mb-5">{mode}</div>}<nav className="space-y-1" aria-label={t('Hovudmeny', 'Hovedmeny', 'Main menu')}>{tabs.map((x) => <button key={x.id} aria-current={cur === x.id ? 'page' : undefined} onClick={() => open(x.id)} className="press relative flex min-h-[46px] w-full items-center gap-3 rounded-[14px] px-3 font-semibold" style={cur === x.id ? { color: 'var(--brand)', background: 'var(--fill)' } : undefined}><x.icon size={21} strokeWidth={2} /><span className="flex-1 text-left">{x.label}</span>{dot(x)}</button>)}</nav><p className="small mt-auto truncate px-1 text-muted">{me.display_name}</p></div></aside>
+    <main className="page mx-auto max-w-[1180px]">{import.meta.env.MODE === 'demo' && <p className="small mb-3 text-center text-muted">{t('Demo med oppdikta folk. Ingenting blir lagra.', 'Demo med oppdiktede folk. Ingenting blir lagret.', 'Demo with made-up people. Nothing is saved.')}</p>}{mode && <div className="mb-5 min-[900px]:hidden">{mode}</div>}<div key={(admin ? 'a' : 's') + cur} className={cur === 'chat' ? '' : 'page-in'}><Suspense fallback={<Skeleton h={320} />}>{page}</Suspense></div></main>
+    <nav className="tabs glass fixed inset-x-3 z-30 mx-auto flex max-w-md rounded-[28px] p-1.5 min-[900px]:hidden" aria-label={t('Hovudmeny', 'Hovedmeny', 'Main menu')}>{tabs.filter((x) => !x.side).map((x) => <button key={x.id} className="tab" aria-current={cur === x.id ? 'page' : undefined} onClick={() => open(x.id)}>{cur === x.id && <motion.i layoutId="tab" className="on" transition={spring} />}<x.icon size={23} strokeWidth={cur === x.id ? 2.3 : 1.9} /><span>{x.label}</span>{!!x.n && <span className="!absolute right-[calc(50%-24px)] top-0.5">{dot(x)}</span>}</button>)}</nav>
   </div>;
 }
 

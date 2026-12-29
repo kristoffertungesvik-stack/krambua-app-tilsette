@@ -47,7 +47,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await c?.end(); await admin.query(`drop database if exists ${DB}`); await admin.end(); });
 
-const tables = ['organizations', 'profiles', 'memberships', 'invitations', 'locations', 'shifts', 'time_entries', 'breaks', 'clock_events', 'timesheet_approvals', 'tasks', 'task_completions', 'announcements', 'legacy_records', 'audit_logs'];
+const tables = ['organizations', 'profiles', 'memberships', 'invitations', 'locations', 'shifts', 'time_entries', 'breaks', 'clock_events', 'timesheet_approvals', 'tasks', 'task_completions', 'announcements', 'legacy_records', 'audit_logs', 'chat_rooms', 'chat_messages', 'chat_reads', 'shift_swaps', 'products', 'order_items'];
 
 describe('stengt som standard', () => {
   it('alle tabellar i public har RLS', async () => {
@@ -68,6 +68,12 @@ describe('stengt som standard', () => {
 });
 
 describe('stempling', () => {
+  it('pause er av som standard, og kan slåast på av eigaren', async () => {
+    await as(U('per'), 'select public.clock_in($1)', [org], true); await expect(as(U('per'), 'select public.start_break($1)', [org])).rejects.toThrow('BREAKS_OFF');
+    await c.query('delete from public.clock_events'); await c.query('delete from public.time_entries');
+    await as(U('leiar', 'aal2'), 'update public.organizations set use_breaks=true where id=$1', [org]); expect((await one('select use_breaks b from public.organizations where id=$1', [org])).b).toBe(false);
+    await as(U('eigar', 'aal2'), 'update public.organizations set use_breaks=true where id=$1', [org]); expect((await one('select use_breaks b from public.organizations where id=$1', [org])).b).toBe(true);
+  });
   it('inn, pause, ut – med tid frå serveren', async () => {
     const e = (await as(U('per'), 'select * from public.clock_in($1)', [org]))[0];
     expect(Math.abs(Date.now() - +e.started_at)).toBeLessThan(5000);
@@ -181,6 +187,75 @@ describe('føring', () => {
   });
 });
 
+describe('chat', () => {
+  const say = async (n: string, to: string | null, body: string, imp = false, aal: 'aal1' | 'aal2' = 'aal1') => { const mid = (await one('select gen_random_uuid() id')).id; const r = (await as(U(n, aal), 'select public.send_message($1,$2,$3,$4,$5) r', [org, mid, to, body, imp]))[0].r; return { mid, room: r }; };
+  const see = async (n: string, aal: 'aal1' | 'aal2' = 'aal1') => (await as(U(n, aal), 'select body from public.chat_messages order by created_at')).map((r) => r.body);
+  it('gruppa når alle, ei melding mellom to når berre dei to – heller ikkje eigaren ser ho', async () => {
+    await say('per', null, 'Hei alle'); const d = await say('per', id.m_kari, 'Berre til Kari');
+    expect(await see('per')).toEqual(['Hei alle', 'Berre til Kari']); expect(await see('kari')).toEqual(['Hei alle', 'Berre til Kari']);
+    for (const n of ['leiar', 'eigar']) expect(await see(n, 'aal2')).toEqual(['Hei alle']); for (const n of ['eigar2', 'framand']) expect(await see(n, 'aal2')).toEqual([]);
+    expect((await say('kari', id.m_per, 'Svar')).room).toBe(d.room);       // same samtale begge vegar
+    await expect(as(U('eigar', 'aal2'), 'select public.mark_read($1)', [d.room])).rejects.toThrow('NO_ACCESS'); await expect(as(U('eigar', 'aal2'), 'select public.delete_message($1)', [d.mid])).rejects.toThrow('NO_ACCESS');
+  });
+  it('ulesne blir talde og nullstilte', async () => {
+    const o = async () => (await as(U('kari'), 'select * from public.chat_overview($1)', [org])); let r = await o(); expect(r[0].kind).toBe('group'); expect(r[0].unread).toBe(1); expect(r[1].other_id).toBe(id.m_per); expect(r[1].unread).toBe(0);
+    await as(U('kari'), 'select public.mark_read($1)', [r[0].room_id]); expect((await o())[0].unread).toBe(0);
+  });
+  it('viktig til alle: berre leiar, og ho hamnar på heimskjermen', async () => {
+    await expect(say('per', null, 'x', true, 'aal2')).rejects.toThrow('NO_ACCESS'); const m = await say('leiar', null, 'Varelevering kl. 9', true, 'aal2');
+    expect((await as(U('per'), 'select body from public.announcements')).map((r) => r.body)).toEqual(['Varelevering kl. 9']); await as(U('leiar', 'aal2'), 'select public.delete_message($1)', [m.mid]); expect(await as(U('per'), 'select body from public.announcements')).toEqual([]);
+  });
+  it('sletting: eiga melding ja, andre si nei, leiar kan rydde i gruppa – og teksten er borte', async () => {
+    const m = await say('per', null, 'Noko dumt'); await expect(as(U('kari', 'aal2'), 'select public.delete_message($1)', [m.mid])).rejects.toThrow('NO_ACCESS'); await as(U('leiar', 'aal2'), 'select public.delete_message($1)', [m.mid]);
+    expect((await one('select body from public.chat_messages where id=$1', [m.mid])).body).toBe('');
+  });
+  it('same melding to gonger blir éi, tomme og for lange blir stoppa, og direkte skriving er stengt', async () => {
+    const mid = (await one('select gen_random_uuid() id')).id; for (let i = 0; i < 2; i++) await as(U('per'), 'select public.send_message($1,$2,null,$3)', [org, mid, 'Éin gong']); expect((await one(`select count(*)::int n from public.chat_messages where body='Éin gong'`)).n).toBe(1);
+    await expect(say('per', null, '   ')).rejects.toThrow('EMPTY'); await expect(say('per', null, 'x'.repeat(2001))).rejects.toThrow('TOO_LONG_TEXT');
+    await expect(as(U('per', 'aal2'), `insert into public.chat_messages (id,organization_id,room_id,member_id,body) select gen_random_uuid(),organization_id,id,$1,'falsk' from public.chat_rooms`, [id.m_kari])).rejects.toThrow(/permission denied/); await expect(as(U('per', 'aal2'), `update public.chat_messages set body='x'`)).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('vaktbyte', () => {
+  const sh = async (n: string | null, d: number, h = 9, len = 6) => (await one(`insert into public.shifts (organization_id,member_id,starts_at,ends_at) values ($1,$2,date_trunc('day',now())+make_interval(days=>$3,hours=>$4),date_trunc('day',now())+make_interval(days=>$3,hours=>$5)) returning id`, [org, n && id['m_' + n], d, h, h + len])).id as string;
+  const who = async (s: string) => (await one('select member_id m from public.shifts where id=$1', [s])).m; const offer = async (n: string, s: string, to: string | null = null, back: string | null = null) => (await as(U(n), 'select public.offer_shift($1,$2,$3,$4) r', [org, s, to && id['m_' + to], back]))[0].r as string;
+  const answer = (n: string, w: string, y = true) => as(U(n), 'select public.answer_swap($1,$2,$3)', [org, w, y]); const decide = (n: string, w: string, y = true, aal: 'aal1' | 'aal2' = 'aal2') => as(U(n, aal), 'select public.decide_swap($1,$2,$3,$4)', [org, w, y, y ? null : 'For kort varsel']); const st = async (w: string) => (await one('select status s from public.shift_swaps where id=$1', [w])).s;
+  it('byt måndag mot onsdag: ingenting skjer før begge og leiaren har sagt ja', async () => {
+    const a = await sh('per', 10), b = await sh('kari', 12), w = await offer('per', a, 'kari', b); await expect(decide('eigar', w)).rejects.toThrow('SWAP_GONE'); await answer('kari', w);
+    expect([await who(a), await who(b)]).toEqual([id.m_per, id.m_kari]); await expect(decide('eigar', w, true, 'aal1')).rejects.toThrow('NEED_2FA'); await expect(decide('per', w)).rejects.toThrow('NO_ACCESS');
+    await decide('eigar', w); expect([await who(a), await who(b)]).toEqual([id.m_kari, id.m_per]); await expect(decide('eigar', w)).rejects.toThrow('SWAP_GONE');
+  });
+  it('gjer ledig for alle, ein tek ho, leiar seier nei: vakta blir verande', async () => {
+    const a = await sh('per', 14), w = await offer('per', a); expect((await as(U('kari'), 'select id from public.swap_overview($1)', [org])).map((r) => r.id)).toContain(w); await expect(answer('per', w)).rejects.toThrow('NO_ACCESS'); await answer('kari', w); await expect(answer('leiar', w)).rejects.toThrow('SWAP_GONE'); await decide('leiar', w, false); expect(await st(w)).toBe('rejected'); expect(await who(a)).toBe(id.m_per);
+  });
+  it('ledig vakt kan takast, og den som ombestemmer seg slepp', async () => { const a = await sh(null, 15), w = (await as(U('per'), 'select public.take_shift($1,$2) r', [org, a]))[0].r; await expect(as(U('kari'), 'select public.take_shift($1,$2)', [org, a])).rejects.toThrow('SWAP_BUSY'); await as(U('per'), 'select public.cancel_swap($1,$2)', [org, w]); const w2 = (await as(U('kari'), 'select public.take_shift($1,$2) r', [org, a]))[0].r; await decide('leiar', w2); expect(await who(a)).toBe(id.m_kari); });
+  it('stoppar: andre sine vakter, gamle vakter, kollisjon, dobbelt tilbod, og svar frå feil person', async () => {
+    const a = await sh('per', 20), k = await sh('kari', 20, 12), old = await sh('per', -2), k2 = await sh('kari', 21);
+    await expect(offer('per', k)).rejects.toThrow('BAD_SHIFT'); await expect(offer('per', old)).rejects.toThrow('BAD_SHIFT'); await expect(offer('per', a, 'kari')).rejects.toThrow('SHIFT_CLASH_OTHER'); await expect(offer('per', a, 'kari', a)).rejects.toThrow('BAD_SHIFT');
+    const w = await offer('per', a, 'leiar'); await expect(offer('per', a)).rejects.toThrow('SWAP_BUSY'); await expect(answer('kari', w)).rejects.toThrow('NO_ACCESS'); expect((await as(U('kari'), 'select id from public.shift_swaps where id=$1', [w]))).toEqual([]);
+    await answer('leiar', w); await expect(decide('leiar', w)).rejects.toThrow('OWN_SWAP'); await as(U('per'), 'select public.cancel_swap($1,$2)', [org, w]); expect(await st(w)).toBe('cancelled');
+    const w3 = await offer('per', a, 'leiar', null); await answer('leiar', w3, false); expect(await st(w3)).toBe('declined'); await expect(as(U('per'), `update public.shift_swaps set status='approved'`)).rejects.toThrow(/permission denied/); void k2;
+  });
+  it('endrar leiaren vakta, fell førespurnaden bort', async () => { const a = await sh('per', 25), w = await offer('per', a, 'kari'); await as(U('leiar', 'aal2'), `update public.shifts set starts_at=starts_at+interval '1 hour' where id=$1`, [a]); expect(await st(w)).toBe('cancelled'); });
+});
+
+describe('bestilling', () => {
+  const add = async (n: string, name: string, ean: string | null = null) => { const oid = (await one('select gen_random_uuid() id')).id; return { oid, r: (await as(U(n), 'select public.add_order($1,$2,$3,$4) r', [org, oid, name, ean]))[0].r }; };
+  it('skann, søk, ny vare – og appen hugsar strekkoden', async () => {
+    const list = [{ ean: '0007039317006224', name: 'Gjende Original' }, { ean: '5000112636833', name: 'Cola 0,5 l' }, { ean: '1234', name: 'Cola Zero 0,5 l' }];
+    await expect(as(U('per', 'aal2'), 'select public.import_products($1,$2)', [org, JSON.stringify(list)])).rejects.toThrow('NO_ACCESS'); expect((await as(U('eigar', 'aal2'), 'select public.import_products($1,$2) r', [org, JSON.stringify(list)]))[0].r.products).toBe(3);
+    const f = async (e: string) => (await as(U('per'), 'select public.find_product($1,$2) r', [org, e]))[0].r; const q = async (t: string) => (await as(U('per'), 'select name from public.search_products($1,$2)', [org, t])).map((r) => r.name);
+    expect(await f('7039317006224')).toBe('Gjende Original'); expect(await q('zero cola')).toEqual(['Cola Zero 0,5 l']); expect(await q('%_')).toEqual([]); expect(await f('99887766')).toBeNull();
+    expect((await add('per', 'Ny sjokolade', '99887766')).r).toBe('ok'); expect(await f('99887766')).toBe('Ny sjokolade'); expect((await add('kari', 'ny SJOKOLADE')).r).toBe('dup');
+  });
+  it('merk bestilt og angre, slett berre eigne', async () => {
+    const a = await add('per', 'Kaffikoppar'); await as(U('kari'), 'select public.set_ordered($1,$2,true)', [org, [a.oid]]); expect((await one('select ordered_by_name n from public.order_items where id=$1', [a.oid])).n).toBe('kari');
+    await as(U('kari'), 'select public.set_ordered($1,$2,false)', [org, [a.oid]]); await expect(as(U('kari'), 'select public.remove_order($1,$2)', [org, a.oid])).rejects.toThrow('NOT_YOURS_ORDER'); await as(U('per'), 'select public.remove_order($1,$2)', [org, a.oid]);
+    await expect(as(U('eigar2', 'aal2'), 'select public.add_order($1,gen_random_uuid(),$2)', [org, 'x'])).rejects.toThrow('NO_ACCESS'); expect(await as(U('framand'), 'select * from public.search_products($1,$2)', [org, 'cola']).catch((e) => e.message)).toContain('NO_ACCESS');
+  });
+  it('bestilte varer forsvinn etter 5 dagar, resten blir ståande', async () => { const a = await add('per', 'Gammal'), b = await add('per', 'Uløyst'); await c.query(`update public.order_items set ordered_at=now()-interval '6 days' where id=$1`, [a.oid]); await c.query(`update public.order_items set added_at=now()-interval '30 days' where id=$1`, [b.oid]); await add('per', 'Utløysar'); const n = (await c.query('select name from public.order_items')).rows.map((r) => r.name); expect(n).not.toContain('Gammal'); expect(n).toContain('Uløyst'); });
+});
+
 describe('GPS', () => {
   it('kan ikkje slåast på utan dokumentert vurdering', async () => {
     await expect(as(U('eigar', 'aal2'), 'update public.organizations set gps_enabled=true where id=$1', [org])).rejects.toThrow('gps_krev_vurdering');
@@ -255,7 +330,7 @@ describe('invitasjonar', () => {
     await as(U('eigar', 'aal2'), 'select public.anonymize_member($1,$2)', [org, id.m_kari]);
     expect((await one('select display_name from public.memberships where id=$1', [id.m_kari])).display_name).toMatch(/^Tidlegare tilsett/);
     const left = await one(`select count(*)::int n from public.audit_logs where actor_name='kari' or old_values::text like '%kari%' or new_values::text like '%kari%'`);
-    expect(left.n).toBe(0);
+    expect(left.n).toBe(0); expect((await one(`select count(*)::int n from public.chat_messages where member_id=$1 and body<>''`, [id.m_kari])).n).toBe(0); expect((await one(`select count(*)::int n from public.chat_rooms where kind='direct'`)).n).toBe(0);
     await expect(c.query('delete from public.audit_logs')).rejects.toThrow('APPEND_ONLY');
   });
 });
@@ -279,7 +354,7 @@ describe('oppgåver', () => {
   });
   it('innsyn: eksporten har berre eigne data', async () => {
     const d = (await as(U('per'), 'select public.export_my_data($1) d', [org]))[0].d;
-    expect(d.timar.length).toBe(1); expect(JSON.stringify(d)).not.toContain(id.m_ola);
+    expect(d.timar.length).toBe(1); expect(d.meldingar.map((x: { tekst: string }) => x.tekst)).toContain('Hei alle'); expect(JSON.stringify(d)).not.toContain(id.m_ola);
   });
   it('for mange stemplingar på kort tid blir bremsa', async () => {
     const go = async () => { for (let i = 0; i < 30; i++) { await as(U('ola'), i % 2 ? 'select public.clock_out($1)' : 'select public.clock_in($1)', [org]); await new Promise((r) => setTimeout(r, 1010)); } };
